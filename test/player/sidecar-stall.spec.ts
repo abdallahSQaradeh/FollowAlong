@@ -311,3 +311,27 @@ test('leaves a sound that ended before the picture stopped, as no stall started 
   expect(sound.paused).toBe(true);
   expect(sound.currentTime).toBeGreaterThanOrEqual(end.sound);
 });
+
+test('leaves a sound that ended before a stall ended when the data arrives', async ({ page }) => {
+  const player = await openPlayer(page, { aac: false });
+  // The sound ends at about 2 s; the picture stalls after it, at about 2.4 s.
+  const reads = await readMp4InParts(page, { partBytes, holdFrom: Math.floor(mp4Bytes * 0.8) });
+  await player.postAll([loadMp4, { type: 'soundReady', audioUri: media.shortMp3 }]);
+  await player.waitForEvent({ type: 'played', lessonId });
+  await watchDrift(page);
+  await expect.poll(async () => (await player.sound()).paused, { intervals: [50] }).toBe(true);
+  const end = (await player.sound()).currentTime;
+
+  await reads.held;
+  await waitForStall(page);
+  const frozen = (await player.video()).currentTime;
+  reads.release();
+  await expect
+    .poll(async () => (await player.video()).currentTime, { intervals: [50] })
+    .toBeGreaterThan(frozen + 0.3);
+
+  const sound = await player.sound();
+  expect(sound.paused).toBe(true);
+  expect(sound.currentTime).toBeGreaterThanOrEqual(end);
+  expect((await watched(page)).maxBackJump).toBeLessThanOrEqual(inStep);
+});

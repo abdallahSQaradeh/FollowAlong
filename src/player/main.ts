@@ -125,6 +125,13 @@ interface Lesson {
   sound: 'own' | 'awaited' | 'sidecar' | 'withoutSound' | 'failed';
   /** Set while the sound is awaited: the Lesson plays as soon as it arrives (autoplay, or a press). */
   playWhenSound: boolean;
+  /**
+   * Whether the sidecar stands still only until the playing picture can play on, then starts at
+   * its playhead (ticket #140): stopped by a stall, or not yet started by a play into data that
+   * has not arrived. Not a sound the learner paused, one that ended before the picture, or one
+   * whose `play()` was refused: those stay stopped.
+   */
+  soundWaitsForPicture: boolean;
   /** The last `currentTime` the player wrote itself, until a seek lands. */
   lastWrite: { readonly time: number; readonly origin: SeekOrigin } | undefined;
   /**
@@ -232,6 +239,7 @@ function load(command: Extract<PlayerCommand, { type: 'load' }>, media: HTMLVide
     playing: false,
     sound: awaitsSound ? 'awaited' : 'own',
     playWhenSound: false,
+    soundWaitsForPicture: false,
     lastWrite: undefined,
     startChain: false,
   };
@@ -656,28 +664,29 @@ function starved(media: HTMLVideoElement): boolean {
  * playhead whenever the two drift more than {@link maxDriftSeconds} apart.
  */
 function followWithSound(media: HTMLVideoElement): void {
-  const following = () => current?.sound === 'sidecar';
-  /**
-   * Whether the sound is paused for a stall of the picture: only that pause ends when the picture
-   * can play on. Not one by the learner's pause, nor the end of a sound shorter than the picture.
-   */
-  let held = false;
+  /** The current Lesson, while its sound is the sidecar. */
+  const following = () => (current?.sound === 'sidecar' ? current : undefined);
   /**
    * The one place that keeps the sound with a playing picture, whenever the picture may have
-   * stopped or started moving. While it is starved its sound is held, and once it can play on the
-   * sound starts again at its playhead and rate; otherwise the sound only keeps in step. A paused
-   * video is left to its `pause`, so a learner's pause during a stall stays a pause. Nothing here
-   * posts or counts as the learner's: a stall is neither a pause nor a play (ticket #140).
+   * stopped or started moving. While it is starved a playing sound stops and waits for it, and
+   * once it can play on a waiting sound starts again at its playhead and rate; otherwise the sound
+   * only keeps in step. A paused video is left to its `pause`, so a learner's pause during a stall
+   * stays a pause. Nothing here posts or counts as the learner's: a stall is neither a pause nor a
+   * play (ticket #140).
    */
   const keepWithPicture = () => {
-    if (!following() || media.paused) {
+    const lesson = following();
+    if (lesson === undefined || media.paused) {
       return;
     }
     if (starved(media)) {
-      held = true;
-      sidecar.pause();
-    } else if (held) {
-      held = false;
+      // A sound already stopped (ended, or refused) is not one the stall stopped.
+      if (!sidecar.paused) {
+        lesson.soundWaitsForPicture = true;
+        sidecar.pause();
+      }
+    } else if (lesson.soundWaitsForPicture) {
+      lesson.soundWaitsForPicture = false;
       // A refused or failed sound stays stopped: it is not tried again on each `timeupdate`.
       startSound(media).catch(() => undefined);
     } else if (!sidecar.paused && !sidecar.seeking) {
@@ -689,8 +698,9 @@ function followWithSound(media: HTMLVideoElement): void {
     // The native control bar's play button, a gesture in the page: the sound joins in, at once
     // when the picture can play on, otherwise once it can. The first play, a seek while paused or
     // a resume during a stall comes before the picture's data, so the sound waits for it too.
-    if (following() && sidecar.paused) {
-      held = true;
+    const lesson = following();
+    if (lesson !== undefined && sidecar.paused) {
+      lesson.soundWaitsForPicture = true;
     }
     keepWithPicture();
   });
@@ -699,7 +709,10 @@ function followWithSound(media: HTMLVideoElement): void {
     media.addEventListener(type, keepWithPicture);
   }
   media.addEventListener('pause', () => {
-    held = false;
+    const lesson = following();
+    if (lesson !== undefined) {
+      lesson.soundWaitsForPicture = false;
+    }
     sidecar.pause();
   });
   media.addEventListener('seeking', () => {
