@@ -1,6 +1,6 @@
 /**
  * The length job (#136, ADR 0109): when a Course opens, each Lesson's length is read from its file
- * in the background, kept in the Lesson length cache, and shown by the Lesson picker. Seam 1: a
+ * in the background, kept in the Lesson length cache, and shown by the Lesson picker and tree. Seam 1: a
  * real temp-dir Course, the fake converter for ffmpeg, observed through the picker, the log, the
  * learner's messages and the probes the converter is asked for.
  */
@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import type { LessonTreeNode } from '../../src/core/lesson-tree.js';
 import { createHarness, type Harness } from './harness.js';
 
 /** A Course of three Lessons in two Sections, nothing played yet. */
@@ -25,6 +26,19 @@ function items(h: Harness): string[] {
   return (h.ui.picker?.entries ?? []).flatMap((entry) =>
     entry.kind === 'item' ? [`${entry.label} | ${entry.description ?? ''}`] : [],
   );
+}
+
+/** The Lesson tree's Lessons as the learner reads them: glyph and title, then the text beside it. */
+function treeLessons(h: Harness): string[] {
+  const walk = (nodes: readonly LessonTreeNode[]): string[] =>
+    nodes.flatMap((node) =>
+      node.kind === 'lesson'
+        ? [`${node.glyph} ${node.label} | ${node.description}`]
+        : node.kind === 'section'
+          ? walk(node.children)
+          : [],
+    );
+  return walk(h.ui.lessonTree?.nodes ?? []);
 }
 
 /** The Lesson files the converter was asked the length of, by name. */
@@ -117,6 +131,21 @@ describe('the length job', () => {
     expect(part?.kind === 'section' ? part.children : []).toEqual([
       expect.objectContaining({ label: 'Intro', description: '12:30 / 40:05' }),
     ]);
+  });
+
+  it('fills in the Lesson tree as a probe lands, for a Lesson not started, without reopening the Course', async () => {
+    const h = await createHarness();
+    const folder = await course(h);
+    h.converter.lengths.set(join(folder, 'Other', '03 Extra.mp4'), 125);
+    h.converter.holdLengths = true;
+    await h.core.openCourse(folder);
+    await h.settle();
+    expect(treeLessons(h)).toEqual(['○ Extra | ', '○ Intro | ', '○ Series | ']);
+
+    await h.converter.releaseLength();
+    await h.settle();
+
+    expect(treeLessons(h)).toEqual(['○ Extra | 02:05', '○ Intro | ', '○ Series | ']);
   });
 
   it('shows no length for a Lesson ffmpeg cannot read, and only logs it', async () => {
@@ -302,5 +331,6 @@ describe('the length job', () => {
     void h.core.goToLesson();
 
     expect(items(h)).toEqual(['○ Extra | Other', '✓ Intro | Part  ·  10:00']);
+    expect(treeLessons(h)).toEqual(['○ Extra | ', '✓ Intro | 10:00']);
   });
 });
