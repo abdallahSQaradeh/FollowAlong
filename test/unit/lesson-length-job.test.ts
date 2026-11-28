@@ -1,8 +1,8 @@
 /**
  * The length job (#136, ADR 0109): when a Course opens, each Lesson's length is read from its file
- * in the background, kept in the Lesson length cache, and shown by the Lesson picker and tree. Seam 1: a
- * real temp-dir Course, the fake converter for ffmpeg, observed through the picker, the log, the
- * learner's messages and the probes the converter is asked for.
+ * in the background, kept in the Lesson length cache, and shown by the Lesson picker and tree.
+ * Seam 1: a real temp-dir Course, the fake converter for ffmpeg, observed through the picker, the
+ * log, the learner's messages and the probes the converter is asked for.
  */
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';

@@ -286,4 +286,20 @@ describe('Progress in the Lesson tree', () => {
     expect(statusOf(h, lesson)).toBe('inProgress');
     expect(descriptionOf(h, lesson)).toBe('00:12');
   });
+
+  it('shows nothing beside a done Lesson whose length is not known', async () => {
+    const h = await createHarness();
+    const course = await h.folder('course', {
+      'Basics/01 Intro.webm': 'video',
+      'Advanced/02 Closures.webm': 'video',
+    });
+    await h.core.openCourse(course);
+    h.player.ready();
+    const lesson = 'Basics/01 Intro.webm';
+
+    await h.core.markSectionDone('Basics/');
+
+    expect(statusOf(h, lesson)).toBe('done');
+    expect(descriptionOf(h, lesson)).toBe('');
+  });
 });

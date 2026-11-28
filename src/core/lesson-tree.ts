@@ -158,8 +158,8 @@ export function knownLength(
 }
 
 /**
- * `12:30 / 40:05`: where the Lesson was saved and how long it is, the one rule for the tree and the
- * Lesson picker (ADR 0079); just the position while its length is unknown.
+ * `12:30 / 40:05`: where the Lesson was saved and how long it is; just the position while its length
+ * is unknown. The in-progress part of `lengthText`, the one rule for the tree and the Lesson picker.
  */
 function playheadText(sources: LengthSources, lessonId: string): string {
   const saved = lessonEntry(sources.progress.lessons, lessonId);
