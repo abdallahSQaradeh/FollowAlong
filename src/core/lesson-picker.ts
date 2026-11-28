@@ -4,10 +4,9 @@
  * under a separator for their Section, and each item shows its Section so that typing a Section
  * name narrows the list to it.
  */
-import { formatClock } from './clock-text.js';
 import type { Lesson, Outline } from './course-model.js';
 import type { LessonLengths } from './lesson-length-cache.js';
-import { knownLength, lessonGlyphs, playheadText, type LengthSources } from './lesson-tree.js';
+import { lessonGlyphs, lengthText, type LengthSources } from './lesson-tree.js';
 import { lessonStatus, type CourseProgress } from './progress.js';
 import type { QuickPickEntry, QuickPickModel } from './quick-pick.js';
 
@@ -22,15 +21,6 @@ export type LessonPickerIntent =
   | { readonly type: 'playLessonFromStart'; readonly lessonId: string };
 
 type Entry = QuickPickEntry<LessonPickerIntent>;
-
-/** `12:30 / 40:05` for a Lesson in progress; `40:05` for any other Lesson whose length is known. */
-function lengthText(sources: LengthSources, lessonId: string): string {
-  if (lessonStatus(sources.progress, lessonId) === 'inProgress') {
-    return playheadText(sources, lessonId);
-  }
-  const length = knownLength(sources, lessonId);
-  return length === undefined ? '' : formatClock(length);
-}
 
 /** A Section shown by its path, so same-named Sections in different places stay apart. */
 function sectionLabel(sectionPath: readonly string[]): string {

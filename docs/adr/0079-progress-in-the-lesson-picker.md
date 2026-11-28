@@ -11,7 +11,9 @@ leaves open.
   model asks the quick pick to match, and the glyph does not sit in the way of a title match.
 - **No second formatter.** The glyph is `lessonGlyphs`, the status is `lessonStatus`, and the
   position text is the tree's `playheadText` (exported from `lesson-tree.ts`), so the picker and
-  the tree can never disagree.
+  the tree can never disagree. _Amended by ADR 0109 (#142): the shared rule is now `lengthText`
+  in `lesson-tree.ts`, which shows every known length; `playheadText` is its private in-progress
+  part._
 - **The picker passes an intent; the core starts the Lesson.** `playLesson` starts where
   `resumePosition` says (ADR 0010, 0030: 5 s before the saved position, 0:00 for a done Lesson
   saved in its last 5%). `playLessonFromStart` starts at 0:00. Both play right away (story 33);

@@ -53,9 +53,13 @@ the choices the spec leaves open. Source: the #132 triage comment, ADR 0005, 005
   unknown length shows nothing, and no placeholder. `buildLessonPicker(course, progress, lengths)`
   takes the lengths found otherwise as a `ReadonlyMap` from Lesson id to seconds, read from the cache
   in the same turn (`KeyValueStore.get` is synchronous), so opening the picker never waits.
+- **The Lesson tree shows every known length too** (#142), by the same rule as the picker:
+  `position / length` for a Lesson in progress, `length` beside any other Lesson (`✓ Intro 10:00`),
+  nothing while it is unknown. The one rule is `lengthText` in `src/core/lesson-tree.ts`, used by
+  both, so they never disagree (ADR 0079, "No second formatter"). A probe that lands while the
+  Course is open redraws the tree, as it updates the open picker.
 - **A probed length also fills `position / length`** for a Lesson in progress whose Progress has no
-  duration, through the shared `playheadText` so the picker and the Lesson tree still agree (ADR
-  0079, "No second formatter").
+  duration, through that same rule.
 - **The open picker fills in lengths as they land.** This amends ADR 0079 (“`UiSink.pick`, not the
   live picker”): the Lesson picker's list is no longer complete at once, so it moves to the live
   picker (ADR 0058) and is updated as probes land.

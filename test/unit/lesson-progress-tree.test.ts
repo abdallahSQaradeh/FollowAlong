@@ -102,7 +102,7 @@ describe('Progress in the Lesson tree', () => {
     expect(glyphs(h)[lesson]).toBe('✓');
   });
 
-  it('shows position / length beside a Lesson in progress, and nothing beside the others', async () => {
+  it('shows position / length beside a Lesson in progress, the length beside a done one, and nothing while it is unknown', async () => {
     const h = await createHarness();
     const course = await h.folder('course', threeLessons);
     await h.core.openCourse(course);
@@ -117,7 +117,7 @@ describe('Progress in the Lesson tree', () => {
     await reopen(h, course);
 
     expect(descriptionOf(h, '01 Intro.webm')).toBe('12:30 / 40:05');
-    expect(descriptionOf(h, '02 Setup.webm')).toBe('');
+    expect(descriptionOf(h, '02 Setup.webm')).toBe('10:00');
     expect(descriptionOf(h, '03 Closures.webm')).toBe('');
     expect(statusOf(h, '01 Intro.webm')).toBe('inProgress');
   });
@@ -270,7 +270,7 @@ describe('Progress in the Lesson tree', () => {
     h.player.emit({ type: 'seeked', lessonId: lesson });
 
     expect(glyphs(h)[lesson]).toBe('✓');
-    expect(descriptionOf(h, lesson)).toBe('');
+    expect(descriptionOf(h, lesson)).toBe('10:00');
   });
 
   it('shows just the position for a Lesson in progress whose length is not known', async () => {
@@ -285,5 +285,21 @@ describe('Progress in the Lesson tree', () => {
 
     expect(statusOf(h, lesson)).toBe('inProgress');
     expect(descriptionOf(h, lesson)).toBe('00:12');
+  });
+
+  it('shows nothing beside a done Lesson whose length is not known', async () => {
+    const h = await createHarness();
+    const course = await h.folder('course', {
+      'Basics/01 Intro.webm': 'video',
+      'Advanced/02 Closures.webm': 'video',
+    });
+    await h.core.openCourse(course);
+    h.player.ready();
+    const lesson = 'Basics/01 Intro.webm';
+
+    await h.core.markSectionDone('Basics/');
+
+    expect(statusOf(h, lesson)).toBe('done');
+    expect(descriptionOf(h, lesson)).toBe('');
   });
 });

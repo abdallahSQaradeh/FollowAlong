@@ -45,7 +45,10 @@ export type LessonTreeNode =
       readonly status: LessonStatus;
       /** The mark for `status`: ✓ done, ◐ in progress, ○ not started. */
       readonly glyph: string;
-      /** Shown beside the label: `12:30 / 40:05` for a Lesson in progress, else empty. */
+      /**
+       * Shown beside the label: `12:30 / 40:05` for a Lesson in progress, `40:05` for any other
+       * Lesson whose length is known, else empty (ADR 0109).
+       */
       readonly description: string;
       /** The Lesson's Resources, in the order they were attached. */
       readonly resources: readonly ResourceNode[];
@@ -155,10 +158,10 @@ export function knownLength(
 }
 
 /**
- * `12:30 / 40:05`: where the Lesson was saved and how long it is, the one rule for the tree and the
- * Lesson picker (ADR 0079); just the position while its length is unknown.
+ * `12:30 / 40:05`: where the Lesson was saved and how long it is; just the position while its length
+ * is unknown. The in-progress part of `lengthText`, the one rule for the tree and the Lesson picker.
  */
-export function playheadText(sources: LengthSources, lessonId: string): string {
+function playheadText(sources: LengthSources, lessonId: string): string {
   const saved = lessonEntry(sources.progress.lessons, lessonId);
   if (saved === undefined) {
     return '';
@@ -167,6 +170,19 @@ export function playheadText(sources: LengthSources, lessonId: string): string {
   return length === undefined
     ? formatClock(saved.position)
     : `${formatClock(saved.position)} / ${formatClock(length)}`;
+}
+
+/**
+ * The text for a Lesson's length, the one rule for the tree and the Lesson picker (ADR 0109):
+ * `12:30 / 40:05` for a Lesson in progress (just `12:30` while its length is unknown); `40:05` for
+ * any other Lesson whose length is known; empty while it is unknown.
+ */
+export function lengthText(sources: LengthSources, lessonId: string): string {
+  if (lessonStatus(sources.progress, lessonId) === 'inProgress') {
+    return playheadText(sources, lessonId);
+  }
+  const length = knownLength(sources, lessonId);
+  return length === undefined ? '' : formatClock(length);
 }
 
 /** `3/12`: how many of the Lessons are done, of how many. */
@@ -223,7 +239,7 @@ function nodesOf(outline: Outline, source: TreeSource): LessonTreeNode[] {
         label: lesson.title,
         status,
         glyph: lessonGlyphs[status],
-        description: status === 'inProgress' ? playheadText(source, lesson.id) : '',
+        description: lengthText(source, lesson.id),
         resources: (source.resources.lessons[lesson.id] ?? []).map((record) =>
           resourceNode(source, record),
         ),
