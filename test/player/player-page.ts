@@ -463,21 +463,27 @@ export async function openPlayer(page: Page, options: PlayerOptions = {}): Promi
   };
 }
 
-/** The bytes of each media fixture, by its path on the fake origin, read from disk once. */
+/** The bytes of each media fixture file, by its path on the fake origin, read from disk once. */
 const fixtures = new Map<string, Buffer>();
 
-function fixture(path: string): Buffer {
+function fixtureFile(path: string): Buffer {
   let body = fixtures.get(path);
   if (body === undefined) {
-    if (path === new URL(media.shortMp3).pathname) {
-      const whole = fixture(new URL(media.sidecarMp3).pathname);
-      body = whole.subarray(0, Math.floor(whole.length / 4));
-    } else {
-      body = readFileSync(join(root, 'test', 'fixtures', path));
-    }
+    body = readFileSync(join(root, 'test', 'fixtures', path));
     fixtures.set(path, body);
   }
   return body;
+}
+
+const shortMp3Path = new URL(media.shortMp3).pathname;
+
+/** The bytes the fake origin serves at `path`: a fixture file, or short.mp3, cut from sidecar.mp3. */
+function fixture(path: string): Buffer {
+  if (path === shortMp3Path) {
+    const whole = fixtureFile(new URL(media.sidecarMp3).pathname);
+    return whole.subarray(0, Math.floor(whole.length / 4));
+  }
+  return fixtureFile(path);
 }
 
 function fixtureType(path: string): string {
@@ -487,11 +493,14 @@ function fixtureType(path: string): string {
   return path.endsWith('.mp3') ? 'audio/mpeg' : 'video/webm';
 }
 
+/** The bytes `start` to `end` of a file, both included. */
+interface ByteRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 /** The bytes a `bytes=start-end` Range header asks of a file of `size` bytes; none for another header. */
-function byteRange(
-  header: string | undefined,
-  size: number,
-): { readonly start: number; readonly end: number } | undefined {
+function byteRange(header: string | undefined, size: number): ByteRange | undefined {
   const range = /^bytes=(\d+)-(\d*)$/.exec(header ?? '');
   if (range === null) {
     return undefined;
@@ -501,11 +510,7 @@ function byteRange(
 }
 
 /** Answers a Range request for the fixture at `path`, as VS Code's webview resource loader does (research 01: 206). */
-function fulfillRange(
-  route: Route,
-  path: string,
-  { start, end }: { readonly start: number; readonly end: number },
-): Promise<void> {
+function fulfillRange(route: Route, path: string, { start, end }: ByteRange): Promise<void> {
   const body = fixture(path);
   return route.fulfill({
     status: 206,

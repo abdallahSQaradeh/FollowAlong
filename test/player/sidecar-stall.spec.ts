@@ -14,6 +14,8 @@ import {
   openPlayer,
   readMp4InParts,
   spots,
+  type PartReadOptions,
+  type PartReads,
   type PlayerHarness,
 } from './player-page.js';
 
@@ -133,14 +135,47 @@ async function waitForStall(page: Page): Promise<void> {
   await expect.poll(async () => (await watched(page)).waiting).toBeGreaterThan(0);
 }
 
+/**
+ * Waits until the picture has played past `time` (by default within the poll's 5 s). Checked
+ * before the Lesson ends, which posts its own `paused`, and ends at 3 s.
+ */
+async function waitForPicturePast(player: PlayerHarness, time: number, timeout?: number) {
+  await expect
+    .poll(async () => (await player.video()).currentTime, {
+      intervals: [50],
+      ...(timeout === undefined ? {} : { timeout }),
+    })
+    .toBeGreaterThan(time);
+}
+
+/** Where the Lesson's reads are held back: about halfway, at 1.5 s. */
+const midLesson = { holdFrom: Math.floor(mp4Bytes / 2) };
+/** Where the Lesson's reads turn slow: at about 1.2 s. */
+const slowFromSeekTarget = {
+  slow: { from: Math.floor(mp4Bytes * 0.4), ms: 800 },
+};
+
+/**
+ * Opens the player as a page that cannot play AAC, reads the MP4 in parts as `reads` says, loads
+ * the Lesson with `audioUri` as its sidecar, and starts watching the drift once it has played.
+ */
+async function playLessonReadInParts(
+  page: Page,
+  reads: Omit<PartReadOptions, 'partBytes'>,
+  audioUri: string = media.sidecarMp3,
+): Promise<{ readonly player: PlayerHarness; readonly reads: PartReads }> {
+  const player = await openPlayer(page, { aac: false });
+  const parts = await readMp4InParts(page, { partBytes, ...reads });
+  await player.postAll([loadMp4, { type: 'soundReady', audioUri }]);
+  await player.waitForEvent({ type: 'played', lessonId });
+  await watchDrift(page);
+  return { player, reads: parts };
+}
+
 test('stops the sound while a held-back read starves the picture, then plays both on in step', async ({
   page,
 }) => {
-  const player = await openPlayer(page, { aac: false });
-  const reads = await readMp4InParts(page, { partBytes, holdFrom: Math.floor(mp4Bytes / 2) });
-  await player.postAll([loadMp4, soundReady]);
-  await player.waitForEvent({ type: 'played', lessonId });
-  await watchDrift(page);
+  const { player, reads } = await playLessonReadInParts(page, midLesson);
   const sent = (await player.events()).length;
 
   await reads.held;
@@ -154,10 +189,7 @@ test('stops the sound while a held-back read starves the picture, then plays bot
   expect((await player.sound()).paused).toBe(true);
 
   reads.release();
-  // Checked before the Lesson ends, which posts its own `paused`.
-  await expect
-    .poll(async () => (await player.video()).currentTime, { intervals: [50] })
-    .toBeGreaterThan(frozen + 0.5);
+  await waitForPicturePast(player, frozen + 0.5);
 
   expect((await player.sound()).paused).toBe(false);
   expectInStep(await watched(page));
@@ -175,10 +207,7 @@ test('holds the sound at the first frame while the Lesson is slow to arrive from
   await player.waitForEvent({ type: 'played', lessonId });
   const sent = (await player.events()).length;
 
-  // Checked before the Lesson ends, which posts its own `paused`.
-  await expect
-    .poll(async () => (await player.video()).currentTime, { intervals: [50], timeout: 15_000 })
-    .toBeGreaterThan(1);
+  await waitForPicturePast(player, 1, 15_000);
 
   const watch = await watched(page);
   expect(watch.waiting).toBeGreaterThan(0);
@@ -187,11 +216,7 @@ test('holds the sound at the first frame while the Lesson is slow to arrive from
 });
 
 test("a learner's pause during a stall stays a pause when the data arrives", async ({ page }) => {
-  const player = await openPlayer(page, { aac: false });
-  const reads = await readMp4InParts(page, { partBytes, holdFrom: Math.floor(mp4Bytes / 2) });
-  await player.postAll([loadMp4, soundReady]);
-  await player.waitForEvent({ type: 'played', lessonId });
-  await watchDrift(page);
+  const { player, reads } = await playLessonReadInParts(page, midLesson);
 
   await reads.held;
   await waitForStall(page);
@@ -217,11 +242,7 @@ test("a learner's pause during a stall stays a pause when the data arrives", asy
 });
 
 test('keeps the sound held when the learner plays again during a stall', async ({ page }) => {
-  const player = await openPlayer(page, { aac: false });
-  const reads = await readMp4InParts(page, { partBytes, holdFrom: Math.floor(mp4Bytes / 2) });
-  await player.postAll([loadMp4, soundReady]);
-  await player.waitForEvent({ type: 'played', lessonId });
-  await watchDrift(page);
+  const { player, reads } = await playLessonReadInParts(page, midLesson);
 
   await reads.held;
   await waitForStall(page);
@@ -237,10 +258,7 @@ test('keeps the sound held when the learner plays again during a stall', async (
   expect((await player.sound()).paused).toBe(true);
 
   reads.release();
-  // Checked before the Lesson ends, which posts its own `paused`.
-  await expect
-    .poll(async () => (await player.video()).currentTime, { intervals: [50] })
-    .toBeGreaterThan(frozen + 0.5);
+  await waitForPicturePast(player, frozen + 0.5);
 
   expect((await player.sound()).paused).toBe(false);
   expectInStep(await watched(page));
@@ -249,20 +267,12 @@ test('keeps the sound held when the learner plays again during a stall', async (
 test('keeps the sound with the picture after a seek into data that is slow to arrive', async ({
   page,
 }) => {
-  const player = await openPlayer(page, { aac: false });
-  await readMp4InParts(page, { partBytes, slow: { from: Math.floor(mp4Bytes * 0.4), ms: 800 } });
-  await player.postAll([loadMp4, soundReady]);
-  await player.waitForEvent({ type: 'played', lessonId });
-  await watchDrift(page);
+  const { player } = await playLessonReadInParts(page, slowFromSeekTarget);
   const sent = (await player.events()).length;
 
   await player.post({ type: 'seekBy', seconds: 1.5 });
   await player.waitForEvent({ type: 'seeked', lessonId });
-  const target = (await player.video()).currentTime;
-  // Checked before the Lesson ends, which posts its own `paused`.
-  await expect
-    .poll(async () => (await player.video()).currentTime, { intervals: [50] })
-    .toBeGreaterThan(target + 0.3);
+  await waitForPicturePast(player, (await player.video()).currentTime + 0.3);
 
   const watch = await watched(page);
   expect(watch.waiting).toBeGreaterThan(0);
@@ -273,22 +283,14 @@ test('keeps the sound with the picture after a seek into data that is slow to ar
 test('keeps the sound with the picture when it plays after a seek while paused into slow data', async ({
   page,
 }) => {
-  const player = await openPlayer(page, { aac: false });
-  await readMp4InParts(page, { partBytes, slow: { from: Math.floor(mp4Bytes * 0.4), ms: 800 } });
-  await player.postAll([loadMp4, soundReady]);
-  await player.waitForEvent({ type: 'played', lessonId });
-  await watchDrift(page);
+  const { player } = await playLessonReadInParts(page, slowFromSeekTarget);
   await player.post({ type: 'pause' });
   await player.waitForEvent({ type: 'paused', lessonId });
 
   // The learner plays before the seek's data has arrived.
   await player.postAll([{ type: 'seekBy', seconds: 1.5 }, { type: 'play' }]);
   await player.waitForEvent({ type: 'seeked', lessonId });
-  const target = (await player.video()).currentTime;
-  // Checked before the Lesson ends, which posts its own `paused`.
-  await expect
-    .poll(async () => (await player.video()).currentTime, { intervals: [50] })
-    .toBeGreaterThan(target + 0.3);
+  await waitForPicturePast(player, (await player.video()).currentTime + 0.3);
 
   const watch = await watched(page);
   expect(watch.waiting).toBeGreaterThan(0);
@@ -313,12 +315,12 @@ test('leaves a sound that ended before the picture stopped, as no stall started 
 });
 
 test('leaves a sound that ended before a stall ended when the data arrives', async ({ page }) => {
-  const player = await openPlayer(page, { aac: false });
   // The sound ends at about 2 s; the picture stalls after it, at about 2.4 s.
-  const reads = await readMp4InParts(page, { partBytes, holdFrom: Math.floor(mp4Bytes * 0.8) });
-  await player.postAll([loadMp4, { type: 'soundReady', audioUri: media.shortMp3 }]);
-  await player.waitForEvent({ type: 'played', lessonId });
-  await watchDrift(page);
+  const { player, reads } = await playLessonReadInParts(
+    page,
+    { holdFrom: Math.floor(mp4Bytes * 0.8) },
+    media.shortMp3,
+  );
   await expect.poll(async () => (await player.sound()).paused, { intervals: [50] }).toBe(true);
   const end = (await player.sound()).currentTime;
 
@@ -326,9 +328,7 @@ test('leaves a sound that ended before a stall ended when the data arrives', asy
   await waitForStall(page);
   const frozen = (await player.video()).currentTime;
   reads.release();
-  await expect
-    .poll(async () => (await player.video()).currentTime, { intervals: [50] })
-    .toBeGreaterThan(frozen + 0.3);
+  await waitForPicturePast(player, frozen + 0.3);
 
   const sound = await player.sound();
   expect(sound.paused).toBe(true);
